@@ -50,7 +50,8 @@ async function apiRequest<T>(
     let errorMessage = `Request failed (${res.status})`;
     try {
       const data = await res.json();
-      if (data?.error) errorMessage = data.error;
+      if (data?.message) errorMessage = data.message;
+      else if (data?.error) errorMessage = data.error;
     } catch {
       // ignore non-json error bodies
     }
@@ -60,18 +61,73 @@ async function apiRequest<T>(
   return res.json() as Promise<T>;
 }
 
+function normalizeAuthUser(raw: Record<string, unknown>): User {
+  return {
+    id: Number(raw.id),
+    name: String(raw.name || ''),
+    email: String(raw.email || ''),
+    role: (raw.role === 'ADMIN' ? 'ADMIN' : 'TELECALLER'),
+    phone: raw.phone ? String(raw.phone) : null,
+  };
+}
+
 export async function loginRequest(
   email: string,
   password: string
 ): Promise<{ token: string; user: User }> {
-  return apiRequest('/auth/login', {
+  const res = await fetch(`${API_BASE}/auth/sign-in/email`, {
     method: 'POST',
-    body: JSON.stringify({ email, password }),
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      password,
+    }),
   });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      data?.message || data?.error || `Sign in failed (${res.status})`
+    );
+  }
+
+  const token = res.headers.get('set-auth-token') || data?.token || '';
+  if (!token || !data?.user) {
+    throw new Error('Authentication session token missing from server.');
+  }
+
+  return {
+    token,
+    user: normalizeAuthUser(data.user),
+  };
+}
+
+export async function logoutRequest(): Promise<void> {
+  const token = getStoredToken();
+  if (!token) return;
+  await fetch(`${API_BASE}/auth/sign-out`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    credentials: 'include',
+    body: JSON.stringify({}),
+  }).catch(() => {});
 }
 
 export async function fetchMe(): Promise<{ user: User }> {
-  return apiRequest('/auth/me');
+  const data = await apiRequest<{
+    session?: Record<string, unknown> | null;
+    user?: (Record<string, unknown> & { isActive?: boolean }) | null;
+  }>('/auth/get-session');
+
+  if (!data?.user || data.user.isActive === false) {
+    throw new Error('Session is invalid or inactive.');
+  }
+
+  return { user: normalizeAuthUser(data.user) };
 }
 
 export async function fetchAgents(): Promise<{ agents: TelecallerAgent[] }> {

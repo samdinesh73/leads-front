@@ -13,6 +13,7 @@ import {
   fetchLeads,
   fetchMe,
   getStoredToken,
+  logoutRequest,
   setStoredToken,
 } from '@/lib/api';
 import { LoginView } from '@/components/LoginView';
@@ -106,6 +107,7 @@ export default function HomePage() {
   }
 
   function handleLogout() {
+    void logoutRequest();
     setStoredToken(null);
     setUser(null);
     setLeads([]);
