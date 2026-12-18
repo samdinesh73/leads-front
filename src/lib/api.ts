@@ -86,10 +86,36 @@ export async function loginRequest(
   };
 }
 
+export async function signInWithGoogle(): Promise<void> {
+  const origin =
+    typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const { data, error } = await authClient.signIn.social({
+    provider: 'google',
+    callbackURL: origin,
+    errorCallbackURL: origin,
+  });
+
+  if (error) {
+    const msg = error.message || 'Google sign-in is unavailable.';
+    if (msg.toLowerCase().includes('provider') && msg.toLowerCase().includes('not found')) {
+      throw new Error(
+        'Google OAuth is not configured on the server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
+      );
+    }
+    throw new Error(msg);
+  }
+
+  if (data && typeof data === 'object' && 'url' in data && data.url && typeof window !== 'undefined') {
+    window.location.href = String(data.url);
+  }
+}
+
 export async function logoutRequest(): Promise<void> {
   const token = getStoredToken();
-  if (!token) return;
   await authClient.signOut().catch(() => {});
+  if (token) {
+    setStoredToken(null);
+  }
 }
 
 export async function fetchMe(): Promise<{ user: User }> {
@@ -97,9 +123,14 @@ export async function fetchMe(): Promise<{ user: User }> {
   const userObj = data?.user as
     | (Record<string, unknown> & { isActive?: boolean })
     | undefined;
+  const sessionObj = data?.session as { token?: string } | undefined;
 
   if (error || !userObj || userObj.isActive === false) {
     throw new Error(error?.message || 'Session is invalid or inactive.');
+  }
+
+  if (!getStoredToken() && sessionObj?.token) {
+    setStoredToken(sessionObj.token);
   }
 
   return { user: normalizeAuthUser(userObj) };

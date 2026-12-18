@@ -12,7 +12,6 @@ import {
   fetchAgents,
   fetchLeads,
   fetchMe,
-  getStoredToken,
   logoutRequest,
   setStoredToken,
 } from '@/lib/api';
@@ -79,12 +78,6 @@ export default function HomePage() {
 
   useEffect(() => {
     async function restoreSession() {
-      const token = getStoredToken();
-      if (!token) {
-        setAuthChecking(false);
-        return;
-      }
-
       try {
         const { user: verifiedUser } = await fetchMe();
         setUser(verifiedUser);
