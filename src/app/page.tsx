@@ -17,9 +17,34 @@ import {
 } from '@/lib/api';
 import { LoginView } from '@/components/LoginView';
 import { Header } from '@/components/Header';
+import {
+  Sidebar,
+  type AdminSection,
+  type NavSection,
+  type TelecallerSection,
+} from '@/components/Sidebar';
 import { AdminDashboard } from '@/components/AdminDashboard';
 import { TelecallerWorkspace } from '@/components/TelecallerWorkspace';
 import { useToast } from '@/components/ToastProvider';
+
+const SECTION_META: Record<NavSection, { title: string; subtitle: string }> = {
+  dashboard: {
+    title: 'Dashboard',
+    subtitle: 'KPIs, lead pipeline breakdown, and recent CRM activity',
+  },
+  leads: {
+    title: 'Leads',
+    subtitle: 'Search, filter, assign, sort, and inspect call history',
+  },
+  telecallers: {
+    title: 'Telecallers',
+    subtitle: 'Manage telecaller accounts, workload, and calling activity',
+  },
+  import: {
+    title: 'Import',
+    subtitle: 'Upload CSV lead sheets, seed demo leads, or add entries',
+  },
+};
 
 const EMPTY_ADMIN_KPIS: AdminKpis = {
   totalLeads: 0,
@@ -46,6 +71,8 @@ export default function HomePage() {
   const [agents, setAgents] = useState<TelecallerAgent[]>([]);
   const [adminKpis, setAdminKpis] = useState<AdminKpis>(EMPTY_ADMIN_KPIS);
   const [tcKpis, setTcKpis] = useState<TelecallerKpis>(EMPTY_TC_KPIS);
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const loadWorkspaceData = useCallback(
     async (activeUser: User) => {
@@ -125,32 +152,63 @@ export default function HomePage() {
     return <LoginView onSuccess={handleLoginSuccess} />;
   }
 
+  const resolvedSection: NavSection =
+    user.role === 'ADMIN'
+      ? activeSection
+      : activeSection === 'dashboard' || activeSection === 'leads'
+        ? activeSection
+        : 'dashboard';
+  const headerMeta = SECTION_META[resolvedSection];
+
   return (
-    <div className="min-h-screen flex flex-col">
-      <Header
-        user={user}
-        onLogout={handleLogout}
-        onRefresh={() => loadWorkspaceData(user)}
-        refreshing={refreshing}
+    <div className="min-h-screen flex bg-[#f6f7f9]">
+      <Sidebar
+        role={user.role}
+        activeSection={resolvedSection}
+        onSelectSection={setActiveSection}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        counts={{
+          leads: leads.length,
+          unassigned: adminKpis.unassignedLeads,
+          agents: agents.length,
+          dueToday: tcKpis.dueToday,
+        }}
       />
 
-      <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5">
-        {user.role === 'ADMIN' ? (
-          <AdminDashboard
-            leads={leads}
-            agents={agents}
-            kpis={adminKpis}
-            onRefresh={() => loadWorkspaceData(user)}
-          />
-        ) : (
-          <TelecallerWorkspace
-            user={user}
-            leads={leads}
-            kpis={tcKpis}
-            onRefresh={() => loadWorkspaceData(user)}
-          />
-        )}
-      </main>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <Header
+          user={user}
+          sectionTitle={headerMeta.title}
+          sectionSubtitle={headerMeta.subtitle}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+          onLogout={handleLogout}
+          onRefresh={() => loadWorkspaceData(user)}
+          refreshing={refreshing}
+        />
+
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5">
+          {user.role === 'ADMIN' ? (
+            <AdminDashboard
+              leads={leads}
+              agents={agents}
+              kpis={adminKpis}
+              activeSection={resolvedSection as AdminSection}
+              onSectionChange={(sec) => setActiveSection(sec)}
+              onRefresh={() => loadWorkspaceData(user)}
+            />
+          ) : (
+            <TelecallerWorkspace
+              user={user}
+              leads={leads}
+              kpis={tcKpis}
+              activeSection={resolvedSection as TelecallerSection}
+              onSectionChange={(sec) => setActiveSection(sec)}
+              onRefresh={() => loadWorkspaceData(user)}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

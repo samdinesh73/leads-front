@@ -15,6 +15,7 @@ import {
   compareLeadsByCreatedAt,
   formatDisplayDateTime,
   isTodayIso,
+  LEAD_STATUS_META,
   type LeadSortOrder,
 } from '@/lib/dateUtils';
 import { PAGE_SIZE_OPTIONS, PaginationBar } from './PaginationBar';
@@ -25,11 +26,14 @@ import { AddLeadModal } from './AddLeadModal';
 import { AddTelecallerModal } from './AddTelecallerModal';
 import { StorageSettingsModal } from './StorageSettingsModal';
 import { useToast } from './ToastProvider';
+import type { AdminSection } from './Sidebar';
 
 interface AdminDashboardProps {
   leads: Lead[];
   agents: TelecallerAgent[];
   kpis: AdminKpis;
+  activeSection: AdminSection;
+  onSectionChange: (section: AdminSection) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -37,6 +41,8 @@ export function AdminDashboard({
   leads,
   agents,
   kpis,
+  activeSection,
+  onSectionChange,
   onRefresh,
 }: AdminDashboardProps) {
   const { showToast } = useToast();
@@ -323,252 +329,621 @@ export function AdminDashboard({
     },
   ];
 
+  const statusBreakdown = useMemo(() => {
+    const order = [
+      'NEW',
+      'FOLLOW_UP',
+      'INTERESTED',
+      'SITE_VISIT',
+      'CLOSED',
+      'NOT_INTERESTED',
+    ] as const;
+    return order.map((status) => ({
+      status,
+      label: LEAD_STATUS_META[status].label,
+      dotClass: LEAD_STATUS_META[status].dotClass,
+      count: leads.filter((l) => l.status === status).length,
+    }));
+  }, [leads]);
+
+  const recentLeads = useMemo(
+    () =>
+      [...leads]
+        .sort((a, b) => compareLeadsByCreatedAt(a, b, 'newest'))
+        .slice(0, 6),
+    [leads]
+  );
+
+  const totalCallsMade = useMemo(
+    () => agents.reduce((sum, a) => sum + a.stats.callsMade, 0),
+    [agents]
+  );
+
+  function jumpToLeadsWithFilter(next: { status?: string; agentId?: string }) {
+    if (next.status !== undefined) setStatusFilter(next.status);
+    if (next.agentId !== undefined) setAgentFilter(next.agentId);
+    setCurrentPage(1);
+    onSectionChange('leads');
+  }
+
   return (
     <section className="space-y-5">
-      {/* Unified KPI Strip */}
-      <div className="bg-white border border-[#dce1e7] rounded-[4px] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#dce1e7]">
-        {kpiItems.map((k) => (
-          <div key={k.label} className="px-4 py-3.5">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
-              {k.label}
-            </div>
-            <div
-              className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${k.tone}`}
-            >
-              {k.value}
-            </div>
-            <div className="text-[11px] text-[#6b7280] mt-0.5">{k.sub}</div>
+      {/* SECTION 1: DASHBOARD OVERVIEW */}
+      {activeSection === 'dashboard' && (
+        <>
+          {/* Unified KPI Strip */}
+          <div className="bg-white border border-[#dce1e7] rounded-[4px] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-[#dce1e7]">
+            {kpiItems.map((k) => (
+              <div key={k.label} className="px-4 py-3.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                  {k.label}
+                </div>
+                <div
+                  className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${k.tone}`}
+                >
+                  {k.value}
+                </div>
+                <div className="text-[11px] text-[#6b7280] mt-0.5">{k.sub}</div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
 
-      {/* Top Operations Row: CSV Ingestion & Telecaller Roster */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Bulk CSV Lead Import */}
-        <div className="lg:col-span-6 bg-white border border-[#dce1e7] rounded-[4px] p-4 sm:p-5 flex flex-col justify-between">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#eceff3]">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Pipeline Breakdown */}
+            <div className="lg:col-span-6 bg-white border border-[#dce1e7] rounded-[4px] p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#eceff3]">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">
+                    Lead Pipeline Breakdown
+                  </h2>
+                  <p className="text-xs text-[#6b7280] mt-0.5">
+                    Click any stage to view matching leads
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => jumpToLeadsWithFilter({ status: 'ALL', agentId: 'ALL' })}
+                  className="text-xs font-medium text-[#08306e] hover:underline cursor-pointer"
+                >
+                  View all leads →
+                </button>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                {statusBreakdown.map((item) => {
+                  const pct =
+                    leads.length > 0
+                      ? Math.round((item.count / leads.length) * 100)
+                      : 0;
+                  return (
+                    <button
+                      key={item.status}
+                      type="button"
+                      onClick={() =>
+                        jumpToLeadsWithFilter({ status: item.status, agentId: 'ALL' })
+                      }
+                      className="w-full text-left group cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-xs mb-1">
+                        <span className="inline-flex items-center gap-2 font-medium text-[#374151] group-hover:text-[#08306e]">
+                          <span className={`w-2 h-2 rounded-full ${item.dotClass}`} />
+                          {item.label}
+                        </span>
+                        <span className="tabular-nums text-[#4b5563]">
+                          <span className="font-semibold text-[#111827]">
+                            {item.count}
+                          </span>{' '}
+                          <span className="text-[11px] text-[#9ca3af]">({pct}%)</span>
+                        </span>
+                      </div>
+                      <div className="h-2 bg-[#f1f4f7] rounded-[2px] overflow-hidden">
+                        <div
+                          className="h-full bg-[#08306e] group-hover:bg-[#16732d] transition-colors"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Telecaller Snapshot */}
+            <div className="lg:col-span-6 bg-white border border-[#dce1e7] rounded-[4px] flex flex-col overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-[#eceff3] flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">
+                    Telecaller Activity Snapshot
+                  </h2>
+                  <p className="text-xs text-[#6b7280] mt-0.5">
+                    {activeAgents.length} active of {agents.length} agents ·{' '}
+                    {totalCallsMade} total calls
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSectionChange('telecallers')}
+                  className="text-xs font-medium text-[#08306e] hover:underline cursor-pointer"
+                >
+                  Manage agents →
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#f1f4f7] border-b border-[#dce1e7] text-[11px] font-semibold uppercase tracking-wider text-[#4b5563]">
+                    <tr>
+                      <th className="py-2 pl-4 pr-2">Agent</th>
+                      <th className="py-2 px-2 text-right">Leads</th>
+                      <th className="py-2 px-2 text-right">Calls</th>
+                      <th className="py-2 px-2 text-right">Meetings</th>
+                      <th className="py-2 pl-2 pr-4 text-right">Closed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#eceff3] text-xs">
+                    {agents.slice(0, 5).map((agent) => (
+                      <tr key={agent.id} className={agent.isActive ? '' : 'opacity-60'}>
+                        <td className="py-2.5 pl-4 pr-2 font-medium text-[#111827]">
+                          {agent.name}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums">
+                          {agent.stats.assignedCount}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums">
+                          {agent.stats.callsMade}
+                        </td>
+                        <td className="py-2.5 px-2 text-right tabular-nums text-[#08306e]">
+                          {agent.stats.siteVisitsCount}
+                        </td>
+                        <td className="py-2.5 pl-2 pr-4 text-right tabular-nums font-semibold text-[#16732d]">
+                          {agent.stats.closedCount}
+                        </td>
+                      </tr>
+                    ))}
+                    {agents.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-[#6b7280] italic">
+                          No telecallers added yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Recent Leads & Quick Actions */}
+          <div className="bg-white border border-[#dce1e7] rounded-[4px] overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#eceff3] flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-[#111827]">
-                  CSV Lead Import
+                  Recent Leads
                 </h2>
                 <p className="text-xs text-[#6b7280] mt-0.5">
-                  Imports standard &amp; Meta Lead Ads columns into MySQL.
+                  Latest inquiries added to the CRM
                 </p>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={downloadSampleCSV}
-                  className="text-xs font-medium text-[#374151] hover:text-[#08306e] bg-white hover:bg-[#f6f7f9] px-2.5 py-1.5 rounded-[3px] border border-[#c7cfd9] transition-colors cursor-pointer"
+                  onClick={() => onSectionChange('import')}
+                  className="text-xs font-medium text-[#374151] hover:text-[#08306e] bg-white hover:bg-[#f6f7f9] px-3 py-1.5 rounded-[3px] border border-[#c7cfd9] transition-colors cursor-pointer"
                 >
-                  Sample CSV
+                  Import CSV
                 </button>
                 <button
                   type="button"
-                  disabled={importing}
-                  onClick={handleSeedDemoLeads}
-                  className="text-xs font-medium text-[#16732d] hover:bg-[#eef6f0] bg-white px-2.5 py-1.5 rounded-[3px] border border-[#b7d6bf] transition-colors disabled:opacity-50 cursor-pointer"
+                  onClick={() => setAddLeadOpen(true)}
+                  className="text-xs font-medium text-white bg-[#08306e] hover:bg-[#062554] px-3 py-1.5 rounded-[3px] transition-colors cursor-pointer"
                 >
-                  +6 Demo Leads
+                  + Add Lead
                 </button>
               </div>
             </div>
 
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                const file = e.dataTransfer.files[0];
-                if (file) handleFileUpload(file);
-              }}
-              className={`mt-3.5 border border-dashed rounded-[3px] px-4 py-6 text-center transition-colors cursor-pointer ${
-                dragOver
-                  ? 'border-[#08306e] bg-[#f4f6f9]'
-                  : 'border-[#c7cfd9] hover:border-[#08306e] bg-[#fafbfc]'
-              }`}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleFileUpload(file);
-                  e.target.value = '';
-                }}
-              />
-              <p className="text-xs font-medium text-[#111827]">
-                {importing
-                  ? 'Importing CSV leads to database...'
-                  : 'Drop a .csv file here, or click to select from computer'}
-              </p>
-              <p className="mt-1 text-[11px] text-[#6b7280]">
-                All standard &amp; custom questionnaire columns are stored and viewable.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-3.5 pt-3 border-t border-[#eceff3] flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs text-[#4b5563] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={autoDistribute}
-                onChange={(e) => setAutoDistribute(e.target.checked)}
-                className="rounded-[2px] border-[#c7cfd9] accent-[#08306e] w-3.5 h-3.5"
-              />
-              <span>Auto-distribute evenly among active telecallers</span>
-            </label>
-            <button
-              type="button"
-              onClick={() => setAddLeadOpen(true)}
-              className="text-xs font-medium text-[#08306e] hover:underline cursor-pointer"
-            >
-              + Add lead manually
-            </button>
-          </div>
-        </div>
-
-        {/* Telecaller Roster & Activity Table */}
-        <div className="lg:col-span-6 bg-white border border-[#dce1e7] rounded-[4px] flex flex-col overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-[#eceff3] flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-[#111827]">
-                Telecaller Roster &amp; Activity
-              </h2>
-              <p className="text-xs text-[#6b7280] mt-0.5">
-                Calling output, active pipeline, and closures per agent
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setAddAgentOpen(true)}
-              className="text-xs font-medium text-white bg-[#08306e] hover:bg-[#062554] px-3 py-1.5 rounded-[3px] transition-colors cursor-pointer"
-            >
-              + Add Agent
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-x-auto max-h-[220px]">
-            <table className="w-full text-left border-collapse">
-              <thead className="bg-[#f1f4f7] border-b border-[#dce1e7] text-[11px] font-semibold uppercase tracking-wider text-[#4b5563] sticky top-0">
-                <tr>
-                  <th className="py-2 pl-4 pr-2">Agent</th>
-                  <th className="py-2 px-2 text-right">Leads</th>
-                  <th className="py-2 px-2 text-right">Calls</th>
-                  <th className="py-2 px-2 text-right">Meetings</th>
-                  <th className="py-2 px-2 text-right">Closed</th>
-                  <th className="py-2 pl-2 pr-4 text-right">State</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#eceff3] text-xs">
-                {agents.length === 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-[#f1f4f7] border-b border-[#dce1e7] text-[11px] font-semibold uppercase tracking-wider text-[#4b5563]">
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="py-6 text-center text-[#6b7280] italic"
-                    >
-                      No telecallers added yet.
-                    </td>
+                    <th className="py-2 pl-4 pr-3">Lead</th>
+                    <th className="py-2 px-3">Interest &amp; Budget</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3">Assigned To</th>
+                    <th className="py-2 pl-3 pr-4 text-right">Source</th>
                   </tr>
-                ) : (
-                  agents.map((agent) => (
+                </thead>
+                <tbody className="divide-y divide-[#eceff3] text-xs">
+                  {recentLeads.map((lead) => (
                     <tr
-                      key={agent.id}
-                      className={agent.isActive ? '' : 'opacity-60 bg-[#fafbfc]'}
+                      key={lead.id}
+                      onClick={() => setDetailsLead(lead)}
+                      className="hover:bg-[#fafbfc] cursor-pointer"
                     >
-                      <td className="py-2.5 pl-4 pr-2">
-                        <div className="font-medium text-[#111827]">
-                          {agent.name}
-                        </div>
-                        <div className="text-[11px] text-[#6b7280]">
-                          {agent.email}
+                      <td className="py-2.5 pl-4 pr-3">
+                        <div className="font-medium text-[#111827]">{lead.name}</div>
+                        <div className="text-[11px] text-[#6b7280] tabular-nums">
+                          {lead.phone}
                         </div>
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums font-medium text-[#111827]">
-                        {agent.stats.assignedCount}
+                      <td className="py-2.5 px-3">
+                        <div className="text-[#111827] font-medium">
+                          {lead.propertyInterest}
+                        </div>
+                        <div className="text-[11px] text-[#6b7280]">{lead.budget}</div>
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-[#374151]">
-                        {agent.stats.callsMade}
+                      <td className="py-2.5 px-3">
+                        <StatusBadge status={lead.status} />
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-[#08306e] font-medium">
-                        {agent.stats.siteVisitsCount}
+                      <td className="py-2.5 px-3 text-[#374151]">
+                        {lead.assignedTo ? lead.assignedTo.name : 'Unassigned'}
                       </td>
-                      <td className="py-2.5 px-2 text-right tabular-nums text-[#16732d] font-semibold">
-                        {agent.stats.closedCount}
-                      </td>
-                      <td className="py-2.5 pl-2 pr-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleAgentStatus(agent)}
-                          className={`text-[11px] font-medium px-2 py-0.5 rounded-[3px] border cursor-pointer ${
-                            agent.isActive
-                              ? 'bg-[#eef6f0] text-[#16732d] border-[#b7d6bf]'
-                              : 'bg-[#f3f4f6] text-[#4b5563] border-[#d1d5db]'
-                          }`}
-                        >
-                          {agent.isActive ? 'Active' : 'Inactive'}
-                        </button>
+                      <td className="py-2.5 pl-3 pr-4 text-right text-[#6b7280]">
+                        {lead.source}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ))}
+                  {recentLeads.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-[#6b7280]">
+                        No leads yet. Import a CSV or add a lead manually.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
 
-      {/* Master Lead Directory */}
-      <div className="bg-white border border-[#dce1e7] rounded-[4px] overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-[#dce1e7] space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {/* SECTION 2: IMPORT */}
+      {activeSection === 'import' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Bulk CSV Lead Import */}
+          <div className="lg:col-span-7 bg-white border border-[#dce1e7] rounded-[4px] p-4 sm:p-6 flex flex-col justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-[#111827]">
-                Lead Directory &amp; Assignment
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#eceff3]">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#111827]">
+                    CSV Lead Import
+                  </h2>
+                  <p className="text-xs text-[#6b7280] mt-0.5">
+                    Imports standard &amp; Meta Lead Ads columns into MySQL.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={downloadSampleCSV}
+                    className="text-xs font-medium text-[#374151] hover:text-[#08306e] bg-white hover:bg-[#f6f7f9] px-2.5 py-1.5 rounded-[3px] border border-[#c7cfd9] transition-colors cursor-pointer"
+                  >
+                    Sample CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importing}
+                    onClick={handleSeedDemoLeads}
+                    className="text-xs font-medium text-[#16732d] hover:bg-[#eef6f0] bg-white px-2.5 py-1.5 rounded-[3px] border border-[#b7d6bf] transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    +6 Demo Leads
+                  </button>
+                </div>
+              </div>
+
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  const file = e.dataTransfer.files[0];
+                  if (file) handleFileUpload(file);
+                }}
+                className={`mt-4 border border-dashed rounded-[3px] px-4 py-10 text-center transition-colors cursor-pointer ${
+                  dragOver
+                    ? 'border-[#08306e] bg-[#f4f6f9]'
+                    : 'border-[#c7cfd9] hover:border-[#08306e] bg-[#fafbfc]'
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".csv,text/csv"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleFileUpload(file);
+                    e.target.value = '';
+                  }}
+                />
+                <p className="text-sm font-medium text-[#111827]">
+                  {importing
+                    ? 'Importing CSV leads to database...'
+                    : 'Drop a .csv file here, or click to select from computer'}
+                </p>
+                <p className="mt-1.5 text-xs text-[#6b7280]">
+                  All standard &amp; custom questionnaire columns are stored and viewable.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3.5 border-t border-[#eceff3] flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs text-[#4b5563] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoDistribute}
+                  onChange={(e) => setAutoDistribute(e.target.checked)}
+                  className="rounded-[2px] border-[#c7cfd9] accent-[#08306e] w-3.5 h-3.5"
+                />
+                <span>Auto-distribute evenly among active telecallers</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setAddLeadOpen(true)}
+                className="text-xs font-medium text-[#08306e] hover:underline cursor-pointer"
+              >
+                + Add lead manually
+              </button>
+            </div>
+          </div>
+
+          {/* Import Guide Card */}
+          <div className="lg:col-span-5 bg-white border border-[#dce1e7] rounded-[4px] p-4 sm:p-6 space-y-4">
+            <div className="pb-3 border-b border-[#eceff3]">
+              <h3 className="text-sm font-semibold text-[#111827]">
+                Import Guidelines &amp; Columns
+              </h3>
               <p className="text-xs text-[#6b7280] mt-0.5">
-                Click any row to view full lead details, CSV columns, call logs, and audio recordings.
+                How CSV headers map automatically into Leads CRM
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {extraCsvColumns.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowCsvColumns((v) => !v)}
-                  className={`px-3 py-1.5 rounded-[3px] text-xs font-medium border transition-colors cursor-pointer ${
-                    showCsvColumns
-                      ? 'bg-[#f4f6f9] text-[#08306e] border-[#cdd6e4]'
-                      : 'bg-white text-[#4b5563] border-[#c7cfd9] hover:bg-[#f6f7f9]'
-                  }`}
-                >
-                  {showCsvColumns ? 'Hide' : 'Show'} Extra CSV Columns (
-                  {extraCsvColumns.length})
-                </button>
-              )}
+
+            <ul className="space-y-2.5 text-xs text-[#374151]">
+              <li className="flex items-start gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#08306e] mt-1.5 shrink-0" />
+                <span>
+                  <strong className="text-[#111827]">Primary fields:</strong>{' '}
+                  Name, Phone / Mobile / WhatsApp, Email, Interest / Requirement,
+                  Budget, Location, Source.
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#16732d] mt-1.5 shrink-0" />
+                <span>
+                  <strong className="text-[#111827]">Custom columns:</strong>{' '}
+                  Any extra CSV or Meta Lead Ads columns are preserved in{' '}
+                  <code className="text-[11px] bg-[#f6f7f9] px-1 py-0.5 rounded">
+                    extraData
+                  </code>{' '}
+                  and can be toggled directly in the Leads table.
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#b45309] mt-1.5 shrink-0" />
+                <span>
+                  <strong className="text-[#111827]">Unassigned pool:</strong>{' '}
+                  Currently{' '}
+                  <span className="font-semibold text-[#111827]">
+                    {kpis.unassignedLeads}
+                  </span>{' '}
+                  leads are awaiting assignment.
+                </span>
+              </li>
+            </ul>
+
+            <div className="pt-2">
               <button
                 type="button"
-                onClick={() => setStorageOpen(true)}
-                className="px-3 py-1.5 rounded-[3px] text-xs font-medium bg-white text-[#374151] border border-[#c7cfd9] hover:bg-[#f6f7f9] transition-colors cursor-pointer"
+                onClick={() => onSectionChange('leads')}
+                className="w-full py-2 px-3 rounded-[3px] text-xs font-medium bg-[#f6f7f9] hover:bg-[#eceff3] text-[#08306e] border border-[#dce1e7] transition-colors cursor-pointer"
               >
-                Recording Storage
-              </button>
-              <button
-                type="button"
-                onClick={handleExportCSV}
-                className="px-3.5 py-1.5 rounded-[3px] text-xs font-medium bg-[#08306e] hover:bg-[#062554] text-white transition-colors cursor-pointer"
-              >
-                Export Complete CSV
+                Open Leads Directory ({leads.length})
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* SECTION 3: TELECALLERS */}
+      {activeSection === 'telecallers' && (
+        <>
+          <div className="bg-white border border-[#dce1e7] rounded-[4px] grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#dce1e7]">
+            <div className="px-4 py-3.5">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                Total Agents
+              </div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-[#111827]">
+                {agents.length}
+              </div>
+            </div>
+            <div className="px-4 py-3.5">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                Active Agents
+              </div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-[#16732d]">
+                {activeAgents.length}
+              </div>
+            </div>
+            <div className="px-4 py-3.5">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                Total Calls Logged
+              </div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-[#08306e]">
+                {totalCallsMade}
+              </div>
+            </div>
+            <div className="px-4 py-3.5">
+              <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                Unassigned Leads
+              </div>
+              <div className="mt-1 text-2xl font-semibold tabular-nums text-[#78350f]">
+                {kpis.unassignedLeads}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#dce1e7] rounded-[4px] flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-[#eceff3] flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Telecaller Roster &amp; Activity
+                </h2>
+                <p className="text-xs text-[#6b7280] mt-0.5">
+                  Calling output, active pipeline, and closures per agent
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddAgentOpen(true)}
+                className="text-xs font-medium text-white bg-[#08306e] hover:bg-[#062554] px-3 py-1.5 rounded-[3px] transition-colors cursor-pointer"
+              >
+                + Add Agent
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead className="bg-[#f1f4f7] border-b border-[#dce1e7] text-[11px] font-semibold uppercase tracking-wider text-[#4b5563]">
+                  <tr>
+                    <th className="py-2.5 pl-4 pr-2">Agent</th>
+                    <th className="py-2.5 px-2 text-right">Leads</th>
+                    <th className="py-2.5 px-2 text-right">Calls</th>
+                    <th className="py-2.5 px-2 text-right">Meetings</th>
+                    <th className="py-2.5 px-2 text-right">Closed</th>
+                    <th className="py-2.5 px-2 text-right">State</th>
+                    <th className="py-2.5 pl-2 pr-4 text-right">Queue</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#eceff3] text-xs">
+                  {agents.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="py-8 text-center text-[#6b7280] italic"
+                      >
+                        No telecallers added yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    agents.map((agent) => (
+                      <tr
+                        key={agent.id}
+                        className={agent.isActive ? '' : 'opacity-60 bg-[#fafbfc]'}
+                      >
+                        <td className="py-3 pl-4 pr-2">
+                          <div className="font-medium text-[#111827]">
+                            {agent.name}
+                          </div>
+                          <div className="text-[11px] text-[#6b7280]">
+                            {agent.email}
+                            {agent.phone ? ` · ${agent.phone}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-2 text-right tabular-nums font-medium text-[#111827]">
+                          {agent.stats.assignedCount}
+                        </td>
+                        <td className="py-3 px-2 text-right tabular-nums text-[#374151]">
+                          {agent.stats.callsMade}
+                        </td>
+                        <td className="py-3 px-2 text-right tabular-nums text-[#08306e] font-medium">
+                          {agent.stats.siteVisitsCount}
+                        </td>
+                        <td className="py-3 px-2 text-right tabular-nums text-[#16732d] font-semibold">
+                          {agent.stats.closedCount}
+                        </td>
+                        <td className="py-3 px-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAgentStatus(agent)}
+                            className={`text-[11px] font-medium px-2 py-0.5 rounded-[3px] border cursor-pointer ${
+                              agent.isActive
+                                ? 'bg-[#eef6f0] text-[#16732d] border-[#b7d6bf]'
+                                : 'bg-[#f3f4f6] text-[#4b5563] border-[#d1d5db]'
+                            }`}
+                          >
+                            {agent.isActive ? 'Active' : 'Inactive'}
+                          </button>
+                        </td>
+                        <td className="py-3 pl-2 pr-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              jumpToLeadsWithFilter({
+                                agentId: String(agent.id),
+                                status: 'ALL',
+                              })
+                            }
+                            className="text-[11px] font-medium text-[#08306e] hover:underline cursor-pointer"
+                          >
+                            View Leads →
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* SECTION 4: LEADS DIRECTORY */}
+      {activeSection === 'leads' && (
+        <div className="bg-white border border-[#dce1e7] rounded-[4px] overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-[#dce1e7] space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Lead Directory &amp; Assignment
+                </h2>
+                <p className="text-xs text-[#6b7280] mt-0.5">
+                  Click any row to view full lead details, CSV columns, call logs, and audio recordings.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAddLeadOpen(true)}
+                  className="px-3 py-1.5 rounded-[3px] text-xs font-medium bg-white text-[#08306e] border border-[#cdd6e4] hover:bg-[#f4f6f9] transition-colors cursor-pointer"
+                >
+                  + Add Lead
+                </button>
+                {extraCsvColumns.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCsvColumns((v) => !v)}
+                    className={`px-3 py-1.5 rounded-[3px] text-xs font-medium border transition-colors cursor-pointer ${
+                      showCsvColumns
+                        ? 'bg-[#f4f6f9] text-[#08306e] border-[#cdd6e4]'
+                        : 'bg-white text-[#4b5563] border-[#c7cfd9] hover:bg-[#f6f7f9]'
+                    }`}
+                  >
+                    {showCsvColumns ? 'Hide' : 'Show'} Extra CSV Columns (
+                    {extraCsvColumns.length})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setStorageOpen(true)}
+                  className="px-3 py-1.5 rounded-[3px] text-xs font-medium bg-white text-[#374151] border border-[#c7cfd9] hover:bg-[#f6f7f9] transition-colors cursor-pointer"
+                >
+                  Recording Storage
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="px-3.5 py-1.5 rounded-[3px] text-xs font-medium bg-[#08306e] hover:bg-[#062554] text-white transition-colors cursor-pointer"
+                >
+                  Export Complete CSV
+                </button>
+              </div>
+            </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1">
@@ -911,6 +1286,7 @@ export function AdminDashboard({
           />
         )}
       </div>
+      )}
 
       {/* Modals */}
       <LeadDetailsModal

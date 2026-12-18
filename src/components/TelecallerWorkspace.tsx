@@ -12,6 +12,8 @@ import { CallActionModal } from './CallActionModal';
 import { LeadDetailsModal } from './LeadDetailsModal';
 import { PAGE_SIZE_OPTIONS, PaginationBar } from './PaginationBar';
 
+import type { TelecallerSection } from './Sidebar';
+
 type QueueTab = 'PRIORITY' | 'TODAY' | 'NEW' | 'SITE_VISIT' | 'ALL';
 type TelecallerSortOrder = 'priority' | 'newest' | 'oldest';
 
@@ -19,6 +21,8 @@ interface TelecallerWorkspaceProps {
   user: User;
   leads: Lead[];
   kpis: TelecallerKpis;
+  activeSection: TelecallerSection;
+  onSectionChange: (section: TelecallerSection) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -26,6 +30,8 @@ export function TelecallerWorkspace({
   user,
   leads,
   kpis,
+  activeSection,
+  onSectionChange,
   onRefresh,
 }: TelecallerWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<QueueTab>('PRIORITY');
@@ -98,56 +104,131 @@ export function TelecallerWorkspace({
 
   return (
     <section className="space-y-5">
-      {/* Telecaller Summary Strip */}
-      <div className="bg-white border border-[#dce1e7] border-t-[3px] border-t-[#08306e] rounded-[4px]">
-        <div className="px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#16732d]">
-              Telecaller Workspace · Leads CRM
+      {activeSection === 'dashboard' && (
+        <>
+          {/* Telecaller Summary Strip */}
+          <div className="bg-white border border-[#dce1e7] border-t-[3px] border-t-[#08306e] rounded-[4px]">
+            <div className="px-5 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#16732d]">
+                  Telecaller Workspace · Leads CRM
+                </div>
+                <h1 className="text-lg font-semibold text-[#111827] mt-0.5">
+                  {user.name}
+                </h1>
+                <p className="text-xs text-[#6b7280] mt-0.5">
+                  Prioritize today&apos;s follow-up callbacks and fresh inquiries
+                  assigned to your queue.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-xs text-[#6b7280] tabular-nums">
+                  Total Assigned:{' '}
+                  <span className="font-semibold text-[#111827]">
+                    {kpis.totalAssigned}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onSectionChange('leads')}
+                  className="px-3 py-1.5 rounded-[3px] text-xs font-medium bg-[#08306e] hover:bg-[#062554] text-white transition-colors cursor-pointer"
+                >
+                  Open Calling Queue →
+                </button>
+              </div>
             </div>
-            <h1 className="text-lg font-semibold text-[#111827] mt-0.5">
-              {user.name}
-            </h1>
-            <p className="text-xs text-[#6b7280] mt-0.5">
-              Prioritize today&apos;s follow-up callbacks and fresh inquiries
-              assigned to your queue.
-            </p>
-          </div>
-          <div className="text-xs text-[#6b7280] tabular-nums">
-            Total Assigned:{' '}
-            <span className="font-semibold text-[#111827]">
-              {kpis.totalAssigned}
-            </span>
-          </div>
-        </div>
 
-        <div className="grid grid-cols-3 divide-x divide-[#eceff3] border-t border-[#eceff3] bg-[#fafbfc]">
-          <div className="px-4 py-3">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
-              Due Today
-            </div>
-            <div className="text-xl font-semibold text-[#92400e] tabular-nums mt-0.5">
-              {kpis.dueToday}
+            <div className="grid grid-cols-3 divide-x divide-[#eceff3] border-t border-[#eceff3] bg-[#fafbfc]">
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                  Due Today
+                </div>
+                <div className="text-xl font-semibold text-[#92400e] tabular-nums mt-0.5">
+                  {kpis.dueToday}
+                </div>
+              </div>
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                  Fresh Leads
+                </div>
+                <div className="text-xl font-semibold text-[#08306e] tabular-nums mt-0.5">
+                  {kpis.newLeads}
+                </div>
+              </div>
+              <div className="px-4 py-3">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
+                  Calls Today
+                </div>
+                <div className="text-xl font-semibold text-[#16732d] tabular-nums mt-0.5">
+                  {kpis.callsToday}
+                </div>
+              </div>
             </div>
           </div>
-          <div className="px-4 py-3">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
-              Fresh Leads
+
+          <div className="bg-white border border-[#dce1e7] rounded-[4px] overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#eceff3] flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-[#111827]">
+                  Priority Follow-Ups
+                </h2>
+                <p className="text-xs text-[#6b7280] mt-0.5">
+                  Top leads due today or awaiting your first call
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onSectionChange('leads')}
+                className="text-xs font-medium text-[#08306e] hover:underline cursor-pointer"
+              >
+                View all ({leads.length}) →
+              </button>
             </div>
-            <div className="text-xl font-semibold text-[#08306e] tabular-nums mt-0.5">
-              {kpis.newLeads}
+            <div className="divide-y divide-[#eceff3]">
+              {queueLeads.slice(0, 5).map((lead) => (
+                <div
+                  key={lead.id}
+                  onClick={() => setDetailsLead(lead)}
+                  className="px-5 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-[#fafbfc] cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-semibold text-[#111827]">
+                      {lead.name}{' '}
+                      <span className="font-normal text-[#6b7280] tabular-nums">
+                        · {lead.phone}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#6b7280] mt-0.5">
+                      {lead.propertyInterest} · {lead.budget}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge status={lead.status} />
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveLead(lead);
+                      }}
+                      className="px-2.5 py-1 rounded-[3px] bg-[#08306e] hover:bg-[#062554] text-white text-[11px] font-medium cursor-pointer"
+                    >
+                      Call
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {queueLeads.length === 0 && (
+                <div className="py-8 text-center text-xs text-[#6b7280]">
+                  No pending leads in your priority queue.
+                </div>
+              )}
             </div>
           </div>
-          <div className="px-4 py-3">
-            <div className="text-[11px] font-medium uppercase tracking-wider text-[#6b7280]">
-              Calls Today
-            </div>
-            <div className="text-xl font-semibold text-[#16732d] tabular-nums mt-0.5">
-              {kpis.callsToday}
-            </div>
-          </div>
-        </div>
-      </div>
+        </>
+      )}
+
+      {activeSection === 'leads' && (
+        <>
 
       {/* Queue Filter Tabs & Search */}
       <div className="bg-white border border-[#dce1e7] rounded-[4px] px-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -397,6 +478,8 @@ export function TelecallerWorkspace({
             />
           </div>
         </div>
+      )}
+        </>
       )}
 
       <LeadDetailsModal
