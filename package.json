@@ -10,6 +10,8 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@better-auth/infra": "^0.4.36",
+    "better-auth": "^1.7.30",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

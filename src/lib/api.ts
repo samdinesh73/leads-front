@@ -6,25 +6,16 @@ import type {
   TelecallerKpis,
   User,
 } from '@/types/crm';
+import {
+  authClient,
+  getStoredToken,
+  setStoredToken,
+} from './auth-client';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
 
-const TOKEN_STORAGE_KEY = 'leads_crm_token_v1';
-
-export function getStoredToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
-}
-
-export function setStoredToken(token: string | null): void {
-  if (typeof window === 'undefined') return;
-  if (token) {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-  }
-}
+export { getStoredToken, setStoredToken };
 
 async function apiRequest<T>(
   path: string,
@@ -75,59 +66,43 @@ export async function loginRequest(
   email: string,
   password: string
 ): Promise<{ token: string; user: User }> {
-  const res = await fetch(`${API_BASE}/auth/sign-in/email`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    credentials: 'include',
-    body: JSON.stringify({
-      email: email.trim().toLowerCase(),
-      password,
-    }),
+  const { data, error } = await authClient.signIn.email({
+    email: email.trim().toLowerCase(),
+    password,
   });
 
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(
-      data?.message || data?.error || `Sign in failed (${res.status})`
-    );
+  if (error || !data?.user) {
+    throw new Error(error?.message || 'Invalid email or password.');
   }
 
-  const token = res.headers.get('set-auth-token') || data?.token || '';
-  if (!token || !data?.user) {
+  const token = getStoredToken() || data.token || '';
+  if (!token) {
     throw new Error('Authentication session token missing from server.');
   }
 
   return {
     token,
-    user: normalizeAuthUser(data.user),
+    user: normalizeAuthUser(data.user as unknown as Record<string, unknown>),
   };
 }
 
 export async function logoutRequest(): Promise<void> {
   const token = getStoredToken();
   if (!token) return;
-  await fetch(`${API_BASE}/auth/sign-out`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    credentials: 'include',
-    body: JSON.stringify({}),
-  }).catch(() => {});
+  await authClient.signOut().catch(() => {});
 }
 
 export async function fetchMe(): Promise<{ user: User }> {
-  const data = await apiRequest<{
-    session?: Record<string, unknown> | null;
-    user?: (Record<string, unknown> & { isActive?: boolean }) | null;
-  }>('/auth/get-session');
+  const { data, error } = await authClient.getSession();
+  const userObj = data?.user as
+    | (Record<string, unknown> & { isActive?: boolean })
+    | undefined;
 
-  if (!data?.user || data.user.isActive === false) {
-    throw new Error('Session is invalid or inactive.');
+  if (error || !userObj || userObj.isActive === false) {
+    throw new Error(error?.message || 'Session is invalid or inactive.');
   }
 
-  return { user: normalizeAuthUser(data.user) };
+  return { user: normalizeAuthUser(userObj) };
 }
 
 export async function fetchAgents(): Promise<{ agents: TelecallerAgent[] }> {
